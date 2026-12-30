@@ -108,3 +108,9 @@
   `global_*` average instead of the group's, and kept only the first
   subject's channel positions. Group files saved with v1.3.1 should be
   saved again
+- Fix (privacy): group files saved from the app with v1.3.1 label each
+  estimate with the scan's full path on the user's computer, and
+  submitting uploaded them. New files use neutral labels (`source_1`,
+  ...), and submitting from the app replaces labels in the uploaded
+  copy, so older files are safe to send. Files already on disk still
+  contain the paths: save them again before sharing them another way

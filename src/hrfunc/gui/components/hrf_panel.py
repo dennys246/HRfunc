@@ -581,12 +581,19 @@ def _build_project_montage(sourced_montages: list):
 
 
 def _sourced_project_montages(state: AppState) -> list:
-    """``(source_id, montage)`` pairs for the group pool — source id is the
-    scan's resolved path string (stable, unique, survives manifest rebuilds)."""
-    return [
-        (str(path), m) for path, m in state.montage_cache.items()
+    """``(label, montage)`` pairs for the group pool.
+
+    The labels are written to saved files, which users share and submit, so
+    they are ``source_1``, ``source_2``, ... and never the scan's path or name.
+    Excluded scans keep their number, so excluding one doesn't relabel others.
+    """
+    scans = [
+        (path, m) for path, m in state.montage_cache.items()
         if m is not None and not isinstance(m, _CanonicalResult)
-        and path not in state.project_group_excluded
+    ]
+    return [
+        (f"source_{i}", m) for i, (path, m) in enumerate(scans, start=1)
+        if path not in state.project_group_excluded
     ]
 
 

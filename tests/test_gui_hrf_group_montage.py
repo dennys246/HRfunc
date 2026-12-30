@@ -196,6 +196,21 @@ class TestRebuildFromCache:
         hrf_panel._rebuild_project_montage(state)
         assert len(state.project_montage.channels["c"].estimates) == 2  # not 3
 
+    def test_labels_never_contain_the_scan_path(self):
+        from pathlib import Path
+        state = AppState()
+        paths = [Path(f"/Users/pat/study/sub-0{i}.snirf") for i in (1, 2, 3)]
+        for path in paths:
+            state.montage_cache[path] = _FakeMontage({"c": [1.0, 1.0]})
+        hrf_panel._rebuild_project_montage(state)
+        node = state.project_montage.channels["c"]
+        assert node.estimate_sources == ["source_1", "source_2", "source_3"]
+        # Excluding a scan doesn't relabel the others.
+        state.project_group_excluded.add(paths[1])
+        hrf_panel._rebuild_project_montage(state)
+        node = state.project_montage.channels["c"]
+        assert node.estimate_sources == ["source_1", "source_3"]
+
 
 # ---------------------------------------------------------------------------
 # Group preview rendering
