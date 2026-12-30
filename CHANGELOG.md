@@ -114,3 +114,6 @@
   ...), and submitting from the app replaces labels in the uploaded
   copy, so older files are safe to send. Files already on disk still
   contain the paths: save them again before sharing them another way
+- Docs: the README examples now run. The main one saved the original scan
+  instead of the neural activity, because it didn't keep the scan that
+  `estimate_activity` returns

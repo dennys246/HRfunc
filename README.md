@@ -144,7 +144,7 @@ scan_paths = ['path/to/sub-1.snirf',
 
 from glob import glob
 # Use *, **, or ? (wildcards) to define ambiguous file patterns
-scan_paths = glob("path/**/sub*.snirf") # and grab all your files in one pass
+scan_paths = sorted(glob("path/**/sub*.snirf", recursive=True)) # and grab all your files in one pass
 
 #  - Load Raw fNIRS Data through MNE -
 
@@ -155,10 +155,12 @@ for path in scan_paths: # Load through you're datatypes mne.io read call
 
 # - - - -  Prepare Your Events - - - - #
 # Load/create a list of 0's and 1's representing when events occur
-# in your fNIRS data. This list must be at most the same length
+# in your fNIRS data, one value per sample. This list must be at most the
+# same length as the scan. Here every scan shares the same event timing; if
+# yours don't, load one list per scan
 
 with open("task_events.txt", "r") as file:
-    events = [int(line.split('/n')[0] for line in file.readlines()]
+    events = [int(line) for line in file if line.strip()]
 
 ```
 
@@ -175,16 +177,16 @@ and neural activity through HRfunc!
 
 import hrfunc as hrf
 
-montage = hrf.montage(scan)
+montage = hrf.montage(raw_scans[0])
 
 
 # - - - - 3. Estimate Subject Level HRFs - - - - #
 # Pass each of your scans and their corresponding events
-# into the estimate_hrfs() function to estimate subject level 
+# into the estimate_hrf() function to estimate subject level 
 # channel-wise estimates.
 
 for scan in raw_scans:
-    montage.estimate_hrfs(scan, events, duration = 30.0)
+    montage.estimate_hrf(scan, events, duration = 30.0)
 
 
 # - - - - 4. Generate a Subject-Pool HRF Distribution - - - - #
@@ -198,12 +200,19 @@ montage.save("study_HRFs.json")
 # Use the subject-pool wide HRF estimates to estimate
 # channel wise neural activity for each subject
 
-for scan in scans:
-    # Estimate neural activity and replace in-place of the MNE object
-    montage.estimate_activity(scan)
+from pathlib import Path
 
-    # Save the scan
-    scan.save(f"neural_activity_{scan.filename}")
+for path, scan in zip(scan_paths, raw_scans):
+    # Keep the returned scan: the scan you pass in is not changed
+    activity = montage.estimate_activity(scan)
+
+    # None means every channel failed the signal quality check
+    if activity is None:
+        print(f"Skipping {path}, no usable channels")
+        continue
+
+    # Save the neural activity
+    activity.save(f"neural_activity_{Path(path).stem}_raw.fif")
 
 ```
 
@@ -219,31 +228,33 @@ HRfunc can only estimate HRFs from fNIRS data with events occuring during
 the scan. In these situations you could skip straight to estimating neural
 activity and rely on a canonical HRF.
 
-Alternatively you could search the HRtree for experimentally related
-HRF's! HRfunc's hybrid tree-hash table data structure has a number of
-useful functions to search for useful HRF's
+Alternatively you could use HRFs from the HRtree that were estimated close
+to your optodes, or HRFs you saved from an earlier study.
 
 ```python
 
-# - - - - Localize HRFs with your Context of Interest - - - - #
 import hrfunc as hrf
 
-# Localize any HRF's within range that contain task and age requested
-montage = hrf.localize_hrfs(scan, max_distance = 0.001, task = 'flanker', age = [5, 6, 7])
+# - - - - Option 1: Use a Canonical HRF - - - - #
+montage = hrf.montage(scan)
+activity = montage.estimate_activity(scan, hrf_model = "canonical")
 
-# - - - - Filter Again for Another Experimental Context - - - - #
-# Works on montages whose channels carry their own context, such as saved ones
+# - - - - Option 2: Use Nearby HRFs from the HRtree - - - - #
+# Finds the closest HRF within max_distance (in meters) of each channel, and
+# uses a canonical HRF for channels where none is found.
+# NOTE: HRFs are matched by location only. Context such as task or age is not
+# used in this search, so check that the HRtree's studies suit your data
+montage = hrf.localize_hrfs(scan, max_distance = 0.01)
+activity = montage.estimate_activity(scan)
+
+```
+
+You can also pick channels by experimental context from a montage you saved,
+as long as its channels carry that context:
+
+```python
+
 montage = hrf.load_montage("montage_hrfs.json").branch(task = ["flanker", "gonogo"])
-
-# - - - - Further Filter the Montage by Percent Similarity - - - - #
-# Filter for specifically HRF's that meet a similarity threshold (95% in this case)
-montage.filter(similarity_threshold = 0.95)
-
-# - - - - Estimate Neural Activity using Found HRFs - - - - #
-# NOTE: Relies on canonical HRF for a given optode if no 
-# HRF was found for the given optode/experimental context
-for scan in raw_scans:
-    montage.estimate_acivity(scan)
 
 ```
 
