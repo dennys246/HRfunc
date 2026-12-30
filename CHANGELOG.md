@@ -85,3 +85,13 @@
 - New: the submission health pill honors HRServ `node_role` — a healthy
   node running as a replica no longer shows green while every upload
   fails. Adds a DEGRADED state and aggregates both nodes into one pill.
+
+## Unreleased
+- Fix: `montage.branch(**kwargs)` now returns only the channels whose
+  context matches. It used to return every channel, so any analysis that
+  relied on it to select a task, stimulus or group used unfiltered data
+- `montage.branch` warns when nothing matches, raises `ValueError` on an
+  unknown context key, leaves `global_*` averages out of a filtered
+  montage, and no longer changes the montage it is called on
+- Fix: copied HRFs keep `estimate_sources`, so `remove_source` works on a
+  branched montage

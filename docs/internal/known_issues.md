@@ -13,7 +13,8 @@ Issues are grouped by status. File:line references are to the codebase as of thi
 
 | Where | Issue |
 |---|---|
-| `hrfunc.py` `montage.branch` | Copies every channel instead of filtering on the context it is given |
+| `hrfunc.py` `load_montage` | A file with the same channel under two DOIs keeps only the last one in `channels`, so `branch` can't find the other |
+| `hrfunc.py` `montage.save` | Saving a montage that came from `load_montage` writes an empty file: loading fills `hbo_tree`/`hbr_tree`, but saving reads `root` |
 | `pyproject.toml` | Advertises Python 3.8, but `hrtree.py` and `hrfunc.py` use `dict \|=`, which needs 3.9 |
 | `preprocess_panel.py` `ensure_deconvolved_raw` | Writes to `processed_cache._cache` directly, which skips the size limit |
 | `hrfunc.py` `generate_distribution` | A comment says `global_*` channels carry no estimates; they do |

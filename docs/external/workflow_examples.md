@@ -134,7 +134,7 @@ all_hrfs = hrf.load_montage("multi_task_library.json")
 flanker_only = all_hrfs.branch(task="flanker")
 
 # AND multiple kwargs
-filtered = all_hrfs.branch(task="flanker", age_range=[18, 35])
+filtered = all_hrfs.branch(task="flanker", stimulus="checkerboard")
 
 # Values within a single kwarg are ORed
 flanker_or_gonogo = all_hrfs.branch(task=["flanker", "gonogo"])

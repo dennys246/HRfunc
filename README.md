@@ -232,7 +232,8 @@ import hrfunc as hrf
 montage = hrf.localize_hrfs(scan, max_distance = 0.001, task = 'flanker', age = [5, 6, 7])
 
 # - - - - Filter Again for Another Experimental Context - - - - #
-montage = montage.branch(demographic = ["black", "women"])
+# Works on montages whose channels carry their own context, such as saved ones
+montage = hrf.load_montage("montage_hrfs.json").branch(task = ["flanker", "gonogo"])
 
 # - - - - Further Filter the Montage by Percent Similarity - - - - #
 # Filter for specifically HRF's that meet a similarity threshold (95% in this case)
