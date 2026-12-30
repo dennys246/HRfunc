@@ -38,6 +38,8 @@ Enforce these in the worker function as well as in the UI, so that no caller can
 - Activity from estimated HRFs uses the group montage, which needs two or more subjects. Excluded subjects must be left
   out of the count as well as the pool.
 - `trace_std` is the spread between estimates, so it is zero for a single scan. That is correct.
+- **Saved files must not identify scans.** `estimate_sources` labels are `source_N`, never a path or name. `submit_payload`
+  also replaces any other label in the uploaded copy, because files from 1.3.1 contain full paths.
 - `events_io` reads a single column of only 0s and 1s as an impulse vector. That is intended; don't add a length threshold.
 
 ## Coordinates and ROIs

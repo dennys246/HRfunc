@@ -233,6 +233,48 @@ def _primary_body(db=True, role="primary") -> dict:
     return {"db": db, "node_role": role}
 
 
+class TestUploadHidesSourceLabels:
+    """estimate_sources held full local paths in files saved by 1.3.1."""
+
+    def _upload(self, tmp_path, monkeypatch, payload):
+        import requests
+
+        sent = {}
+
+        def _fake_post(url, *, data=None, files=None, timeout=None):
+            sent["body"] = files["jsonFile"][1].read()
+            return _FakeResponse()
+
+        monkeypatch.setattr(requests, "post", _fake_post)
+        path = tmp_path / "group.json"
+        path.write_text(json.dumps(payload, indent=4))
+        before = path.read_bytes()
+        assert submit_payload(
+            payload_path=path, metadata=_filled_metadata(), target_url="http://x",
+        ).ok
+        assert path.read_bytes() == before  # the user's file is untouched
+        return sent["body"], before
+
+    def test_paths_and_ids_are_replaced_consistently(self, tmp_path, monkeypatch):
+        a, b = "/Users/pat/study/sub-01/scan.snirf", "participant_jane"
+        payload = {
+            "s1_d1_hbo-x": {"hrf_mean": [0.1, 2.0], "estimate_sources": [a, b, None]},
+            "rois": [{"hrf_mean": [1.0], "estimate_sources": [b]}],
+        }
+        body, _ = self._upload(tmp_path, monkeypatch, payload)
+        assert b"pat" not in body and b"sub-01" not in body and b"jane" not in body
+        sent = json.loads(body)
+        assert sent["s1_d1_hbo-x"] == {
+            "hrf_mean": [0.1, 2.0], "estimate_sources": ["source_1", "source_2", None],
+        }
+        assert sent["rois"][0]["estimate_sources"] == ["source_2"]
+
+    def test_neutral_files_are_sent_byte_for_byte(self, tmp_path, monkeypatch):
+        payload = {"c": {"hrf_mean": [1.0], "estimate_sources": ["source_3", None]}}
+        body, before = self._upload(tmp_path, monkeypatch, payload)
+        assert body == before
+
+
 class TestSubmitPayloadHappyPath:
     def test_post_includes_metadata_and_file(self, tmp_path, monkeypatch):
         """The POST must include both the metadata form-data fields

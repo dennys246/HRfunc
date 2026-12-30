@@ -46,9 +46,11 @@ Activity panels use for their per-render options snapshots.
 from __future__ import annotations
 
 import enum
+import io
 import json
 import logging
 import os
+import re
 from dataclasses import dataclass, field, fields
 from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
@@ -539,6 +541,40 @@ def inspect_payload_quality(payload_path: Path) -> list[str]:
     return warnings
 
 
+_NEUTRAL_SOURCE = re.compile(r"source_\d+")
+
+
+def _neutralize_sources(data: Any) -> bool:
+    """Replace identifying ``estimate_sources`` labels in ``data``, in place.
+
+    Files saved by HRfunc 1.3.1 label each estimate with the scan's full local
+    path, and scripts can use any label, such as a participant id. Each distinct
+    label becomes ``source_N``, the same one throughout the file, so the number
+    of subjects stays visible. Returns True if anything changed.
+    """
+    label_lists = []
+
+    def _collect(value: Any) -> None:
+        if isinstance(value, dict):
+            for key, child in value.items():
+                if key == "estimate_sources" and isinstance(child, list):
+                    label_lists.append(child)
+                else:
+                    _collect(child)
+        elif isinstance(value, list):
+            for child in value:
+                _collect(child)
+
+    _collect(data)
+    labels = {str(x): None for group in label_lists for x in group if x is not None}
+    if all(_NEUTRAL_SOURCE.fullmatch(label) for label in labels):
+        return False
+    neutral = {label: f"source_{i}" for i, label in enumerate(labels, start=1)}
+    for group in label_lists:
+        group[:] = [None if x is None else neutral[str(x)] for x in group]
+    return True
+
+
 def submit_payload(
     *,
     payload_path: Path,
@@ -550,9 +586,11 @@ def submit_payload(
 
     ``payload_path`` must point to a readable JSON file. The file is
     sent as ``jsonFile`` multipart-form-data alongside the metadata
-    form fields -- byte-identical to what the web form's ``<form
+    form fields -- the same request the web form's ``<form
     enctype="multipart/form-data">`` produces, so the backend doesn't
-    need a separate code path for desktop submissions.
+    need a separate code path for desktop submissions. The one difference:
+    source labels that could identify a scan are replaced in the uploaded
+    copy (see :func:`_neutralize_sources`). The file on disk is not changed.
 
     ``target_url`` defaults to :func:`upload_url` (env-var override
     aware). Tests pass an explicit URL to point at a mock server.
@@ -574,7 +612,10 @@ def submit_payload(
     # form does the same check; doing it client-side too means a
     # malformed file fails fast without a round-trip.
     try:
-        json.loads(payload_path.read_text(encoding="utf-8"))
+        content = payload_path.read_bytes()
+        data = json.loads(content.decode("utf-8"))
+        if _neutralize_sources(data):
+            content = json.dumps(data).encode("utf-8")
     except Exception as exc:  # noqa: BLE001
         return SubmissionResult(
             ok=False,
@@ -586,19 +627,18 @@ def submit_payload(
     form_data = metadata.to_form_dict()
 
     try:
-        with payload_path.open("rb") as fh:
-            response = requests.post(
-                url,
-                data=form_data,
-                files={
-                    "jsonFile": (
-                        payload_path.name,
-                        fh,
-                        "application/json",
-                    ),
-                },
-                timeout=timeout_s,
-            )
+        response = requests.post(
+            url,
+            data=form_data,
+            files={
+                "jsonFile": (
+                    payload_path.name,
+                    io.BytesIO(content),
+                    "application/json",
+                ),
+            },
+            timeout=timeout_s,
+        )
     except Exception as exc:  # noqa: BLE001 -- transport surface
         logger.exception("submit_payload: transport error: %s", exc)
         return SubmissionResult(
