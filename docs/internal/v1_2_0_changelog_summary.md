@@ -1,5 +1,7 @@
 # HRfunc v1.2.0 — Change Summary
 
+> **Historical (April 2026).** Kept for reference. Status, line numbers and version claims are out of date; see [AGENTS.md](../../AGENTS.md) for current rules.
+
 **Release type:** Correctness release (minor version bump 1.1.2 → 1.2.0)
 **Strategy:** Fix every crash, silent-wrong-result, and input-validation hole without changing architecture. See [../plans/plan_v1_2_0.md](../plans/plan_v1_2_0.md) for the detailed plan.
 

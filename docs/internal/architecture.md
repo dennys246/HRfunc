@@ -1,7 +1,7 @@
 # HRfunc Internal Architecture
 
-**Version:** 1.2.0 (correctness release in flight)
-**Last reviewed:** 2026-04-14
+**Version:** 1.3.1
+**Last reviewed:** 2026-12-29 (module map, dependencies, activity path, preprocessing, units and coordinates; the per-method notes date from April 2026)
 **Audience:** Contributors and maintainers
 
 ---
@@ -27,7 +27,13 @@ src/hrfunc/
 ├── hrhash.py        — hasher (open-addressed hash table)
 ├── observer.py      — lens (signal quality metrics)
 ├── _utils.py        — standardize_name, _is_oxygenated, _LIB_DIR
-└── hrfs/
+├── io/              — scan detection, folder scanning, manifest, RawCache
+├── spatial/         — modality-neutral shapes, atlas, affines, unit conversion
+├── viz/             — modality-neutral brain meshes and plotly traces
+├── gui/             — NiceGUI desktop app (see gui_architecture.md)
+├── cli/             — desktop shortcut installer
+├── assets/          — icons, meshes, Harvard-Oxford atlas
+└── hrfs/            — data folder, not a package (see releasing.md)
     ├── hbo_hrfs.json — bundled HbO HRF library
     └── hbr_hrfs.json — bundled HbR HRF library
 ```
@@ -50,6 +56,11 @@ hrtree.py
 hrfunc.py
 ├── from .hrtree import tree, HRF, _flatten_context_value
 └── from ._utils import standardize_name, _is_oxygenated, _LIB_DIR
+
+io/       imports no other hrfunc module
+spatial/  imports only itself
+viz/      imports spatial/
+gui/      may import everything; nothing outside gui/ imports it
 ```
 
 The old circular import between `hrfunc.py` and `hrtree.py` was broken during the `refactor/circular-imports-phase2` branch by extracting shared helpers into `_utils.py`. Neither `hrtree.py` nor `_utils.py` imports from `hrfunc.py` anymore.
@@ -79,13 +90,14 @@ The primary user-facing object. Currently **inherits from `tree`** while also **
 - `configure(nirx_obj)` — transactional: commits sfreq/channel lists only on successful `_merge_montages()`; rolls back scalar/list state AND undoes tree inserts on failure (via `tree.delete`)
 - `_merge_montages(nirx_obj)` — create empty HRF nodes for each channel, link to channels dict
 - `estimate_hrf(nirx_obj, events, duration, lmbda, edge_expansion, preprocess)` — Toeplitz HRF estimation with M2a/M2b input validation at the top (duration > 0, events non-empty, lmbda > 0)
-- `estimate_activity(nirx_obj, lmbda, hrf_model, preprocess, cond_thresh, timeout)` — neural activity deconvolution. Snapshot-iterates self.channels so orphaned entries can be popped on drop. Catches generic `Exception` from the solve (not just `TimeoutError`) so every failure routes through the drop-and-cleanup path
+- `estimate_activity(nirx_obj, lmbda, hrf_model, preprocess, timeout, library_trace, library_traces, ...)` — neural activity deconvolution. `hrf_model` is `'toeplitz'`, `'canonical'` or `'library'` (one supplied trace, or one per channel). `cond_thresh` is accepted but not used. Snapshot-iterates self.channels so orphaned entries can be popped on drop. Catches generic `Exception` from the solve (not just `TimeoutError`) so every failure routes through the drop-and-cleanup path
 - `localize_hrfs(max_distance, verbose)` — k-d tree nearest-neighbor search for each channel; falls back to `tree.get_canonical_hrf` at the scan's own sfreq on miss
 - `generate_distribution()` — compute mean/std across subject estimates per channel
 - `save(filename)` — serialize montage HRFs to JSON
 - `correlate_hrf(plot_filename)` — Spearman correlation matrix across channels
 - `correlate_canonical(plot_filename, duration)` — correlation vs. double-gamma canonical HRF (raises `ValueError` on unconfigured montage)
-- `branch(**kwargs)` — reimplements sub-tree construction by iterating `self.channels` and deep-copying matching nodes. The user-facing branch API.
+- `branch(**kwargs)` — the user-facing branch API. **It copies every channel:** the kwargs only update the new montage's context, although the docstring describes filtering.
+- `remove_source(source_id)` — drop the estimates that came from one scan (`estimate_hrf(source_id=...)` records it)
 
 ---
 
@@ -254,16 +266,12 @@ montage.estimate_activity(nirx_obj, lmbda=1e-4, hrf_model='toeplitz', timeout=30
           # S4: canonical generated at the scan's own sfreq
           hrf = self.hbo_tree.get_canonical_hrf(True, self.sfreq, duration)  # or hbr
 
-      Closure deconvolution(nirx):         # captures hrf, lmbda, cond_thresh, timeout
+      Closure deconvolution(nirx):         # captures hrf, lmbda, timeout
         Y = (nirx - mean) / std
         hrf_kernel = hrf.trace / np.max(np.abs(hrf.trace))
-        A = scipy.linalg.toeplitz(hrf_kernel, ...)
-        lhs = A.T @ A + lmbda * I
-        rhs = A.T @ Y
-        with ThreadPoolExecutor(max_workers=1):
-          try: deconvolved = solve_lstsq(lhs, rhs, cond_thresh); success = True
-          except TimeoutError: deconvolved = nirx; success = False
-          except Exception: deconvolved = nirx; success = False   # M4: catch-all
+        A = banded sparse convolution matrix   # scipy.sparse, not a dense Toeplitz
+        solve (A.T @ A + lmbda * I) x = A.T @ Y with scipy.linalg.solveh_banded
+        any timeout or solve error: success = False, signal left as is
         return deconvolved
       nirx_obj.apply_function(deconvolution, picks=[ch_name])
 
@@ -279,7 +287,7 @@ montage.estimate_activity(nirx_obj, lmbda=1e-4, hrf_model='toeplitz', timeout=30
   return nirx_obj
 ```
 
-**Why the closure pattern**: `mne.Raw.apply_function()` requires a single-argument callable `f(channel_data) → channel_data`. Extra parameters (hrf kernel, lambda, etc.) must be captured via closure. This constraint prevents clean abstraction of deconvolution logic between `estimate_hrf` and `estimate_activity`. (See `project_deconvolution_quirk.md` memory for the full explanation.)
+**Why a closure**: `mne.Raw.apply_function()` calls a function per channel and keeps only the returned signal. The closure reads the current channel's HRF and reports failure through `nonlocal success`.
 
 ### Path 4: Load montage from JSON
 ```
@@ -303,17 +311,21 @@ load_montage(json_filename, rich=False, **kwargs)
 ```
 mne.Raw (optical density)
   1. mne.preprocessing.nirs.optical_density()
-  2. mne.preprocessing.nirs.scalp_coupling_index() → mark bad channels (threshold < 0.5)
+  2. mne.preprocessing.nirs.scalp_coupling_index() → mark bad channels (threshold < 0.95)
   3. mne.interpolate_bads()
   4. mne.preprocessing.nirs.tddr()                  # motion correction
   5. [deconvolution=True] polynomial detrend (order 3)
-  6. mne.preprocessing.nirs.beer_lambert_law(ppf=0.1)  # experimental ppf value — see plan
-  7. raw.apply_baseline((None, 0))
+  6. mne.preprocessing.nirs.beer_lambert_law(ppf=0.1)
+  7. baseline_correct(baseline=(None, 0))
   8. [deconvolution=False] raw.filter(0.01, 0.2)     # hemodynamic bandpass
 → mne.Raw (hemoglobin concentrations) — NEW OBJECT, caller must capture
 ```
 
-Note: the `ppf=0.1` value is under experimental validation in `experiment/ppf-validation`. MNE's default is `6.0`. The resolution of this question is pending Denny's experimental test on real data.
+The GUI has its own copy of this pipeline, `run_pipeline_sync` in `gui/components/preprocess_panel.py`. Keep the two in step.
+
+`ppf=0.1` differs from MNE's default of `6.0`. Whether to change it is an open question for the owner; don't change it as a side effect.
+
+MNE's `optical_density`, `tddr` and `beer_lambert_law` return new objects, so each result must be captured.
 
 ---
 
@@ -373,7 +385,29 @@ HRfunc intentionally outputs HRF traces and deconvolved neural activity in **arb
 - `estimate_hrf` z-scores the input signal before the least-squares solve and does not denormalize back to absolute hemoglobin concentrations. Returned HRF traces are in z-score space.
 - `estimate_activity` peak-normalizes the HRF kernel (`hrf.trace / np.max(np.abs(hrf.trace))`) before using it as a deconvolution template. Returned activity is relative deviation from baseline.
 
-This is NOT a bug — past code reviews have flagged it as one. Do not "fix" it. See the `project_unit_conventions.md` memory for the full rationale.
+This is NOT a bug — past code reviews have flagged it as one. Do not "fix" it: neither the peak normalisation nor the commented-out denormalisation.
+
+---
+
+## Coordinate Frames
+
+| Data | Frame | Unit |
+|---|---|---|
+| Channel positions, `tree` nodes, bundled HRF library | MNE head coordinates | metres |
+| Atlas regions | MNI | millimetres |
+| `viz/meshes.py` vertices | MNI | metres |
+
+`spatial/coords.py` converts metres to millimetres. **That changes the unit, not the frame:** a bundled HRF in millimetres is still in head coordinates. Atlas lookups therefore need the alignment affine; without it they return nothing and raise no error. The GUI offers a manual alignment. There is no per-scan registration yet.
+
+---
+
+## ROI Averaging Convention
+
+An ROI average pools every entry of `estimates` from every channel in the ROI, then takes the mean and standard deviation of that pool. A channel with 50 subjects therefore weighs ten times as much as one with 5.
+
+- HRFs without `estimates` are left out. Falling back to `hrf_mean` would mix two kinds of average.
+- The count is of estimates, not distinct subjects: one subject on three ROI channels contributes three.
+- `load_hrfs` drops `estimates` unless called with `rich=True`.
 
 ---
 
@@ -385,7 +419,7 @@ The v1.2.0 correctness release fixed all the crash-class, silent-wrong-result, a
 2. **No structured logging** — `print()` everywhere. Fixed by `feat/logging`.
 3. **No type hints** — mypy can't give us much structure. Fixed by `feat/type-hints`.
 4. **Magic numbers scattered through the code** — Fixed by `feat/constants`.
-5. **Integration tests crash pytest on collection (KI-033)** — module-level code in `test_estimation.py` and `test_localization.py`. Fixed by `feat/test-suite-restructure`.
+5. **Integration tests run on import (KI-033)** — `test_estimation.py` and `test_localization.py` have no test functions, so they slow every collection. Fixed by `feat/test-suite-restructure`.
 6. **Sequential channel solves in `estimate_activity`** — one ThreadPoolExecutor per channel. Fixed by `perf/estimate-activity-parallel` after `refactor/shared-helpers`.
 7. **Sequential batch solves in `estimate_hrf`** — one lstsq per channel. Fixed by `perf/estimate-hrf-batch`.
 8. **Absolute 1e-10 jitter in `insert`** — effective at MNE NIRX meter scale but loses relative precision at much larger coordinate scales. Flagged for v2.0.0 magnitude-relative jitter.

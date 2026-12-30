@@ -1,5 +1,7 @@
 # HRfunc Release Roadmap
 
+> **Historical (April 2026).** Kept for reference. Status, line numbers and version claims are out of date; see [AGENTS.md](../../AGENTS.md) for current rules.
+
 **Current version:** 1.1.2
 **Next release:** 1.2.0 — Correctness Release (PyPI)
 **Release after that:** 2.0.0 — Architectural Refactor
@@ -24,7 +26,7 @@ Code cleanliness, performance, type safety, and breaking API improvements (notab
 
 ## Working Practices (Apply to Every Branch)
 
-Every branch in either release follows the review protocol defined in the "Working Practices for HRfunc Sessions" memory:
+These were the rules for the 1.2.0 work. The current ones are in [AGENTS.md](../../AGENTS.md).
 
 1. **Feature-branch-per-change** — each branch addresses one cohesive fix or refactor, stacks on the previous branch in the dependency chain
 2. **Targeted unit tests** — add a `tests/test_<branch-name>.py` file exercising the specific behavior changed. Must run in under a few seconds and require no fNIRS data files

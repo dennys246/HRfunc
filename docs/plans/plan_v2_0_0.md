@@ -1,5 +1,7 @@
 # HRfunc v2.0.0 — Architectural Refactor Plan
 
+> **Not started. Written in April 2026,** before the GUI and the banded deconvolution solver. The intent stands; check line numbers and performance claims against the code.
+
 **Release type:** Major version bump (1.2.0 → 2.0.0)
 **Prerequisite:** 1.2.0 shipped and validated in Denny's pipeline
 **Goal:** Code cleanliness, performance, type safety, and breaking API improvements. The composition refactor is the major-version trigger.

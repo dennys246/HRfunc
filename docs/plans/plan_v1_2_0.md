@@ -1,5 +1,7 @@
 # HRfunc v1.2.0 — Correctness Release Plan
 
+> **Historical (April 2026).** Kept for reference. Status, line numbers and version claims are out of date; see [AGENTS.md](../../AGENTS.md) for current rules.
+
 **Release type:** Minor version bump (1.1.2 → 1.2.0)
 **Goal:** Every user-facing path works without crashes, silent wrong results, or data corruption. No breaking API changes. No architectural refactors. Ship to PyPI.
 
