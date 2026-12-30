@@ -13,11 +13,10 @@ Issues are grouped by status. File:line references are to the codebase as of thi
 
 | Where | Issue |
 |---|---|
-| `hrfunc.py` `load_montage` | A file with the same channel under two DOIs keeps only the last one in `channels`, so `branch` can't find the other |
-| `hrfunc.py` `montage.save` | Saving a montage that came from `load_montage` writes an empty file: loading fills `hbo_tree`/`hbr_tree`, but saving reads `root` |
+| `hrf_panel.py` `_build_project_montage` | Saving group HRFs leaves out channels that the first subject doesn't have, and writes that subject's `global_*` average instead of the group's: both changes reach `channels` but not the tree that `save` reads |
+| `hrfunc.py` `load_montage` | Can't read a DOI that contains a hyphen, because keys are split at the last `-`. `montage.save` writes such keys |
 | `pyproject.toml` | Advertises Python 3.8, but `hrtree.py` and `hrfunc.py` use `dict \|=`, which needs 3.9 |
 | `preprocess_panel.py` `ensure_deconvolved_raw` | Writes to `processed_cache._cache` directly, which skips the size limit |
-| `hrfunc.py` `generate_distribution` | A comment says `global_*` channels carry no estimates; they do |
 | `hrtree_panel.py` `compute_roi_average` | Docstring says every subject has equal weight; the code pools estimates |
 | `tests/test_localization.py` | Builds errors without `raise`, so its checks can't fail |
 | Repository | No CI |

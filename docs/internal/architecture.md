@@ -298,8 +298,10 @@ load_montage(json_filename, rich=False, **kwargs)
   → for each JSON entry (M5 per-entry try/except):
       → M3 per-entry schema validation (hrf_mean, hrf_std, sfreq, location, context, context.duration)
       → create HRF with channel['context']  (cross-branch fix: pre-fix omitted this argument)
-      → insert into hbo_tree or hbr_tree
-      → populate target tree's hasher keyed by channel context VALUES (NE-002)
+      → insert into the montage's own tree (read by save, filter, correlate_canonical)
+      → insert a copy into hbo_tree or hbr_tree
+      → if the channel name is already taken, the last HRF goes in `channels` and the earlier one in `_repeated_channels`; warn
+      → populate the library tree's hasher keyed by channel context VALUES (NE-002)
   → on any exception: raise ValueError naming the entry key; local _montage dropped
   → return _montage
 ```
