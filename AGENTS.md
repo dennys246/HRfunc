@@ -61,7 +61,8 @@ statistics. These are deliberate or need a decision; don't "fix" them:
 - `estimate_hrf` returns `None`; results are in `montage.channels[name].estimates`.
 - `generate_distribution` adds `global_*` channels **that carry estimates**. Strip them before pooling montages or
   running it again, whatever the comment there says.
-- `montage.branch(**kwargs)` copies every channel. It doesn't filter, despite its docstring.
+- `montage.branch(**kwargs)` filters on each **channel's** context. Context passed to `montage()` or `localize_hrfs()` stays
+  on the montage, so filtering on it finds nothing and warns.
 
 ## GUI
 

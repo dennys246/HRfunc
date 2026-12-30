@@ -1034,7 +1034,8 @@ class HRF:
             location=[self.x, self.y, self.z],
             estimates=[list(e) for e in self.estimates] if self.estimates else [],
             locations=[list(loc) for loc in self.locations] if self.locations else [],
-            context=dict(self.context) if self.context else {}
+            context=dict(self.context) if self.context else {},
+            estimate_sources=list(self.estimate_sources),
         )
 
     def build(self, new_sfreq, plot = False, show = False):

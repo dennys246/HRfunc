@@ -198,7 +198,15 @@ filtered = montage.branch(task='flanker', stimulus='checkerboard')
 **Parameters:**
 - `**kwargs` — Context key/value pairs to match against each channel's HRF `context` dict
 
-**Returns:** A new `montage` with deep-copied HRF nodes for each matching channel.
+**Returns:** A new `montage` with copied HRF nodes for each matching channel. Without filters, every channel is copied.
+
+**Raises:** `ValueError` if a keyword is not a known context key.
+
+**Notes:**
+- Each keyword is compared with the same key in the channel's own context. List values match if they share an exact element; `age_range=[18, 35]` is not a numeric range.
+- Channels with no value for the key don't match. Context passed to `montage()` or `localize_hrfs()` is not copied to the channels, so filtering on it finds nothing.
+- If nothing matches, the new montage is empty and a warning is issued.
+- `global_*` averages are left out of a filtered montage. Call `generate_distribution()` on it to rebuild them.
 
 ---
 

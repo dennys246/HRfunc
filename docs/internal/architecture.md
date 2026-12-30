@@ -96,7 +96,7 @@ The primary user-facing object. Currently **inherits from `tree`** while also **
 - `save(filename)` — serialize montage HRFs to JSON
 - `correlate_hrf(plot_filename)` — Spearman correlation matrix across channels
 - `correlate_canonical(plot_filename, duration)` — correlation vs. double-gamma canonical HRF (raises `ValueError` on unconfigured montage)
-- `branch(**kwargs)` — the user-facing branch API. **It copies every channel:** the kwargs only update the new montage's context, although the docstring describes filtering.
+- `branch(**kwargs)` — the user-facing branch API. Copies the channels whose own context matches every kwarg (AND across kwargs, OR within one), compared key by key. Unlike `tree.branch`, it copies everything when called without filters. Warns when nothing matches, raises `ValueError` on an unknown key, and leaves out `global_*` channels.
 - `remove_source(source_id)` — drop the estimates that came from one scan (`estimate_hrf(source_id=...)` records it)
 
 ---

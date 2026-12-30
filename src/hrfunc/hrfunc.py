@@ -1,4 +1,4 @@
-import scipy.linalg, scipy.stats, json, mne, random, re, os, nilearn, time
+import scipy.linalg, scipy.stats, json, mne, random, re, os, nilearn, time, warnings
 from types import SimpleNamespace
 import numpy as np
 import matplotlib.pyplot as plt
@@ -1261,31 +1261,97 @@ class montage(tree):
 
     def branch(self, **kwargs):
         """
-        Branch the montage on a specific context, creating a new montage
-        with deep copies of all HRF data including trace_std.
+        Build a new montage holding only the channels whose own HRF context
+        matches every requested filter.
+
+        Semantics:
+        - kwargs are ANDed together; values within one kwarg are ORed, so
+          `branch(task=['a', 'b'])` keeps channels whose task is 'a' or 'b'.
+        - Each kwarg is compared with the same key of the channel's context.
+          List values match if they share any element (exact values, not
+          numeric ranges). Kwargs set to None are ignored.
+        - Channels with no value for a requested key do not match. The
+          montage-level context is NOT used as a fallback: it can hold search
+          terms rather than a description of the data.
+        - 'global_*' channels are left out of a filtered branch, because they
+          average channels the filter may have removed. Call
+          generate_distribution() on the branch to rebuild them.
+        - Without filters, every channel is copied.
+
+        Warns if no channel matches. This montage's channels and context are
+        not changed.
 
         Arguments:
-            **kwargs - Any context keyword value pair to branch on (i.e. doi, age, etc)
+            **kwargs - Any context keyword value pair to branch on (i.e. doi, task, etc)
 
         Returns:
-            branch (montage object) - A new montage object filtered on the requested context
+            branch (montage object) - A new montage with copies of the matching channels
+
+        Raises:
+            ValueError - If a kwarg is not a context key of this montage or its channels
         """
-        if kwargs:
-            self.context = {**self.context, **kwargs}
+        known_keys = set(self.context)
+        for node in self.channels.values():
+            known_keys.update(node.context)
+        unknown_keys = set(kwargs) - known_keys
+        if unknown_keys:
+            raise ValueError(
+                f"Unknown context keys {sorted(unknown_keys)}; "
+                f"available keys are {sorted(known_keys)}"
+            )
+
+        filters = {
+            key: list(_flatten_context_value(value))
+            for key, value in kwargs.items() if value is not None
+        }
+
+        def matches(node):
+            for key, wanted in filters.items():
+                values = list(_flatten_context_value(node.context.get(key)))
+                if not any(value in wanted for value in values):
+                    return False
+            return True
+
+        selected = {
+            ch_name: node for ch_name, node in self.channels.items()
+            if not filters or ('global' not in ch_name and matches(node))
+        }
+        if filters and self.channels and not selected:
+            untagged = [
+                key for key in filters
+                if not any(
+                    list(_flatten_context_value(node.context.get(key)))
+                    for node in self.channels.values()
+                )
+            ]
+            detail = (
+                f" No channel has a value for {untagged}; context passed to "
+                "montage() or localize_hrfs() is not copied to the channels."
+                if untagged else ""
+            )
+            warnings.warn(
+                f"montage.branch: no channel matches {filters}, so the new "
+                f"montage is empty.{detail}",
+                stacklevel=2,
+            )
 
         # Create a new empty montage
         branch = montage()
         branch.sfreq = self.sfreq if hasattr(self, 'sfreq') else None
-        branch.hbo_channels = list(self.hbo_channels) if hasattr(self, 'hbo_channels') else []
-        branch.hbr_channels = list(self.hbr_channels) if hasattr(self, 'hbr_channels') else []
-        branch.context = dict(self.context)
-        branch.context_weights = dict(self.context_weights)
+        branch.hbo_channels = [ch for ch in getattr(self, 'hbo_channels', []) if ch in selected]
+        branch.hbr_channels = [ch for ch in getattr(self, 'hbr_channels', []) if ch in selected]
+        branch.context = {
+            **self.context,
+            **{key: value for key, value in kwargs.items() if value is not None},
+        }
+        branch.context_weights = {
+            **{key: 1.0 for key in branch.context}, **self.context_weights
+        }
         branch.configured = self.configured
 
-        # Deep copy channels with all data including trace_std
-        for ch_name, node in self.channels.items():
-            node_copy = node.copy()
-            branch.channels[ch_name] = branch.insert(node_copy)
+        # Copy the selected channels with all data including trace_std
+        for ch_name, node in selected.items():
+            branch.channels[ch_name] = branch.insert(node.copy())
 
         self.branched = True
         return branch
