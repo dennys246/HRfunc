@@ -510,8 +510,8 @@ def _build_project_montage(sourced_montages: list):
     0). Tagging lets a saved+reloaded group montage still report / remove a
     specific subject (see ``montage.remove_source``). Returns None when nothing
     poolable. Duck-typed (``.channels`` of nodes with ``.estimates`` /
-    ``.estimate_sources`` + a ``.generate_distribution()``) so tests can pass
-    lightweight fakes.
+    ``.estimate_sources`` + ``.insert()`` and ``.generate_distribution()``) so
+    tests can pass lightweight fakes.
     """
     import copy
 
@@ -542,17 +542,36 @@ def _build_project_montage(sourced_montages: list):
                 continue  # globals are rebuilt below, never pooled
             if ch not in group.channels:
                 group.channels[ch] = copy.deepcopy(node)
-    # Pool every subject's estimate into each channel, tagged by source.
+        for attr in ("hbo_channels", "hbr_channels"):
+            names = list(getattr(group, attr, []))
+            names += [ch for ch in getattr(m, attr, []) if ch not in names]
+            setattr(group, attr, names)
+    # Pool every subject's estimate and its location into each channel, tagged
+    # by source. The three lists stay parallel, as in montage.estimate_hrf.
     for ch, gnode in group.channels.items():
-        pooled, sources = [], []
+        pooled, locations, sources = [], [], []
         for sid, m in real:
             other = getattr(m, "channels", {}).get(ch)
             if other is not None and getattr(other, "estimates", None):
-                for est in other.estimates:
+                other_locations = getattr(other, "locations", None) or []
+                for i, est in enumerate(other.estimates):
                     pooled.append(est)
                     sources.append(sid)
+                    if i < len(other_locations):
+                        locations.append(other_locations[i])
+                    else:
+                        locations.append([other.x, other.y, other.z])
         gnode.estimates = pooled
+        gnode.locations = locations
         gnode.estimate_sources = sources
+    # save() writes the montage's tree, not ``channels``. The copied tree lacks
+    # the grafted channels and still holds the base subject's globals, so
+    # rebuild it. Channels at one position can share a node: insert it once.
+    nodes = {id(node): node for node in group.channels.values()}.values()
+    group.root = None
+    for node in nodes:
+        node.left = node.right = None
+        group.insert(node)
     try:
         group.generate_distribution()
     except Exception as exc:  # noqa: BLE001 — never break the panel on a pool error

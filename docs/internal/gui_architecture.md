@@ -17,6 +17,8 @@ For anyone changing `src/hrfunc/gui/`. Checked against version 1.3.1. Rules that
   view state is left out on purpose, because the library doesn't depend on the project.
 - **Results belong to a scan.** `montage` and `activity_raw` are single slots that survive a scan change, and the library
   matches channels by name, not by scan. Compare the source scan's path first, as `_has_current_result` does.
+- **`montage.save` writes the montage's tree, not `channels`.** Code that adds or removes channels must update both, as
+  `_build_project_montage` does.
 - If an estimate comes back empty, set `last_error`. Don't leave the previous result looking like a success.
 - **Write caches with `RawCache.put()`**, not through `_cache[...]`, which skips the size limit.
   `activity_cache` is unbounded on purpose: bulk save reads every result back.
