@@ -13,7 +13,6 @@ Issues are grouped by status. File:line references are to the codebase as of thi
 
 | Where | Issue |
 |---|---|
-| `hrf_panel.py` `_build_project_montage` | Saving group HRFs leaves out channels that the first subject doesn't have, and writes that subject's `global_*` average instead of the group's: both changes reach `channels` but not the tree that `save` reads |
 | `hrfunc.py` `load_montage` | Can't read a DOI that contains a hyphen, because keys are split at the last `-`. `montage.save` writes such keys |
 | `pyproject.toml` | Advertises Python 3.8, but `hrtree.py` and `hrfunc.py` use `dict \|=`, which needs 3.9 |
 | `preprocess_panel.py` `ensure_deconvolved_raw` | Writes to `processed_cache._cache` directly, which skips the size limit |

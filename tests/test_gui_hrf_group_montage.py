@@ -27,6 +27,7 @@ class _FakeNode:
         self.trace = None
         self.trace_std = None
         self.sfreq = 10.0
+        self.x = self.y = self.z = 0.0
 
 
 class _FakeMontage:
@@ -34,6 +35,9 @@ class _FakeMontage:
 
     def __init__(self, ch_to_estimate):
         self.channels = {c: _FakeNode(e) for c, e in ch_to_estimate.items()}
+
+    def insert(self, node):
+        return node
 
     def generate_distribution(self):
         for n in self.channels.values():
@@ -82,6 +86,99 @@ class TestBuildProjectMontage:
         # Sources keep their single estimate (pooling worked on a copy).
         assert len(m1.channels["s1_d1_hbo"].estimates) == 1
         assert len(m2.channels["s1_d1_hbo"].estimates) == 1
+
+
+def _subject(seed, channels):
+    """A real one-scan montage, built the way the app does it."""
+    import mne
+    from hrfunc.hrfunc import montage
+
+    raw = mne.io.RawArray(
+        np.random.default_rng(seed).standard_normal((len(channels), 200)) * 1e-6,
+        mne.create_info(list(channels), 10.0, "hbo"), verbose="ERROR",
+    )
+    for ch in raw.info["chs"]:
+        ch["loc"][:3] = channels[ch["ch_name"]]
+    return raw, montage(nirx_obj=raw)
+
+
+def _estimate(m, raw, source_id):
+    events = [0] * 200
+    for t in (20, 80, 140):
+        events[t] = 1
+    m.estimate_hrf(raw, events, duration=10.0, source_id=source_id, preprocess=False)
+
+
+def _group(*subjects):
+    sourced = []
+    for sid, (raw, m) in zip("ab", subjects):
+        _estimate(m, raw, sid)
+        m.generate_distribution()
+        sourced.append((sid, m))
+    return hrf_panel._build_project_montage(sourced)
+
+
+def _saved(m, path):
+    import json
+    from hrfunc.gui.components.export_panel import save_montage_sync
+
+    save_montage_sync(m, path)
+    return json.loads(path.read_text())
+
+
+class TestSavedGroupMatchesGroup:
+    """save() writes the montage's tree; the group used to change only
+    ``channels``, so files lost channels and held subject a's globals."""
+
+    def test_saved_file_has_every_channel_and_the_group_global(self, tmp_path):
+        group = _group(
+            _subject(0, {"S1_D1 hbo": [0.01, 0.0, 0.0], "S1_D1 hbr": [0.01, 0.0, 0.0]}),
+            _subject(1, {"S1_D1 hbo": [0.03, 0.0, 0.0], "S1_D1 hbr": [0.03, 0.0, 0.0],
+                         "S2_D1 hbo": [0.05, 0.0, 0.0]}),
+        )
+        assert "s2_d1_hbo" in group.hbo_channels
+        saved = {k.rsplit("-", 1)[0]: v for k, v in _saved(group, tmp_path / "g.json").items()}
+        assert set(saved) == set(group.channels)
+        for name, node in group.channels.items():
+            assert np.allclose(saved[name]["hrf_mean"], node.trace), name
+        both = [group.channels[c].trace for c in ("s1_d1_hbo", "s2_d1_hbo")]
+        assert np.allclose(saved["global_hbo"]["hrf_mean"], np.mean(both, axis=0))
+
+    def test_same_file_as_estimating_every_scan_into_one_montage(self, tmp_path):
+        a = {"S1_D1 hbo": [0.01, 0.0, 0.0], "S1_D1 hbr": [0.02, 0.0, 0.0]}
+        b = {"S1_D1 hbo": [0.03, 0.0, 0.0], "S1_D1 hbr": [0.04, 0.0, 0.0]}
+        group = _saved(_group(_subject(0, a), _subject(1, b)), tmp_path / "g.json")
+
+        raw_a, script = _subject(0, a)
+        _estimate(script, raw_a, "a")
+        _estimate(script, _subject(1, b)[0], "b")
+        script.generate_distribution()
+        expected = _saved(script, tmp_path / "s.json")
+
+        assert set(group) == set(expected)
+        for key in expected:
+            fields = ["hrf_mean", "hrf_std", "estimates", "estimate_sources"]
+            if "global" not in key:  # globals sit at a random far-away point
+                fields += ["location", "locations"]
+            for field in fields:
+                if field == "estimate_sources":
+                    assert group[key][field] == expected[key][field]
+                else:
+                    assert np.allclose(group[key][field], expected[key][field]), (key, field)
+
+    def test_channels_sharing_a_node_do_not_loop(self, tmp_path):
+        same = {"S1_D1 hbo": [0.01, 0.0, 0.0], "S9_D9 hbo": [0.01, 0.0, 0.0]}
+        group = _group(_subject(0, same), _subject(1, same))
+        assert group is not None and _saved(group, tmp_path / "g.json")
+
+    def test_sources_are_not_changed(self, tmp_path):
+        chans = {"S1_D1 hbo": [0.01, 0.0, 0.0], "S2_D1 hbo": [0.02, 0.0, 0.0]}
+        raw, m = _subject(0, chans)
+        _estimate(m, raw, "a")
+        m.generate_distribution()
+        before = _saved(m, tmp_path / "1.json")
+        hrf_panel._build_project_montage([("a", m), ("b", _group(_subject(1, chans)))])
+        assert _saved(m, tmp_path / "2.json") == before
 
 
 class TestRebuildFromCache:

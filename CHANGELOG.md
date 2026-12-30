@@ -103,3 +103,8 @@
 - Fix: running `generate_distribution` again no longer averages the old
   `global_*` HRFs into the new ones or leaves outdated copies to be saved
 - Fix: `correlate_canonical` works on a loaded montage
+- Fix: "Save group HRFs" in the app (added in v1.3.1) left out channels
+  that the first subject doesn't have, saved the first subject's
+  `global_*` average instead of the group's, and kept only the first
+  subject's channel positions. Group files saved with v1.3.1 should be
+  saved again

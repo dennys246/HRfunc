@@ -142,12 +142,16 @@ class _FakeNode:
     def __init__(self, estimates):
         self.estimates = [list(e) for e in estimates]
         self.estimate_sources = []
+        self.x = self.y = self.z = 0.0
 
 
 class _FakeMontage:
     def __init__(self, channels):
         self.channels = channels
         self.regen_called = 0
+
+    def insert(self, node):
+        return node
 
     def generate_distribution(self):
         # No-op stand-in: lets the test inspect the pooled channels dict
