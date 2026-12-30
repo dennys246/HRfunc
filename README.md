@@ -242,9 +242,9 @@ activity = montage.estimate_activity(scan, hrf_model = "canonical")
 # - - - - Option 2: Use Nearby HRFs from the HRtree - - - - #
 # Finds the closest HRF within max_distance (in meters) of each channel, and
 # uses a canonical HRF for channels where none is found.
-# NOTE: HRFs are matched by location only. Context such as task or age is not
-# used in this search, so check that the HRtree's studies suit your data
-montage = hrf.localize_hrfs(scan, max_distance = 0.01)
+# Context such as task limits the search to HRFs that match it. You get a
+# warning if that leaves any channel with a canonical HRF
+montage = hrf.localize_hrfs(scan, max_distance = 0.01, task = "flanker")
 activity = montage.estimate_activity(scan)
 
 ```

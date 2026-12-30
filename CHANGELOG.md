@@ -87,6 +87,11 @@
   fails. Adds a DEGRADED state and aggregates both nodes into one pill.
 
 ## v1.3.2
+- Fix (changes results): `localize_hrfs` now uses only HRFs that match the
+  context you ask for, such as `task`. It used to ignore context and attach
+  the nearest HRF from any study, without a warning. Channels with no match
+  use the canonical HRF, with a warning. An unknown context key raises
+  `ValueError`
 - Fix: `montage.branch(**kwargs)` now returns only the channels whose
   context matches. It used to return every channel, so any analysis that
   relied on it to select a task, stimulus or group used unfiltered data

@@ -29,13 +29,12 @@ Use this when you don't have subject-specific HRF estimates and want to rely on 
 scan = mne.io.read_raw_snirf("subject_01.snirf")
 
 # Attach nearest-neighbor HRFs from the bundled library.
-# Context kwargs narrow the match (e.g., only flanker-task HRFs for
-# subjects aged 18-35).
+# Context kwargs narrow the match (e.g., only flanker-task HRFs). A
+# warning tells you if any channel is left with the canonical HRF.
 montage = hrf.localize_hrfs(
     scan,
     max_distance=0.01,         # meters, in MNE coordinates
     task="flanker",
-    age_range=[18, 35],
 )
 
 # Channels without a library match within max_distance fall back to a

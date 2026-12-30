@@ -91,7 +91,7 @@ The primary user-facing object. Currently **inherits from `tree`** while also **
 - `_merge_montages(nirx_obj)` — create empty HRF nodes for each channel, link to channels dict
 - `estimate_hrf(nirx_obj, events, duration, lmbda, edge_expansion, preprocess)` — Toeplitz HRF estimation with M2a/M2b input validation at the top (duration > 0, events non-empty, lmbda > 0)
 - `estimate_activity(nirx_obj, lmbda, hrf_model, preprocess, timeout, library_trace, library_traces, ...)` — neural activity deconvolution. `hrf_model` is `'toeplitz'`, `'canonical'` or `'library'` (one supplied trace, or one per channel). `cond_thresh` is accepted but not used. Snapshot-iterates self.channels so orphaned entries can be popped on drop. Catches generic `Exception` from the solve (not just `TimeoutError`) so every failure routes through the drop-and-cleanup path
-- `localize_hrfs(max_distance, verbose)` — k-d tree nearest-neighbor search for each channel; falls back to `tree.get_canonical_hrf` at the scan's own sfreq on miss
+- `localize_hrfs(max_distance, verbose, **kwargs)` — k-d tree nearest-neighbor search for each channel, limited to HRFs matching the context kwargs; falls back to `tree.get_canonical_hrf` at the scan's own sfreq on miss
 - `generate_distribution()` — compute mean/std across subject estimates per channel
 - `save(filename)` — serialize montage HRFs to JSON
 - `correlate_hrf(plot_filename)` — Spearman correlation matrix across channels
@@ -213,9 +213,9 @@ localize_hrfs(nirx_obj, max_distance=0.01, **kwargs)
           → extract sfreq, hbo_channels, hbr_channels
           → _merge_montages(nirx_obj): for each channel, nearest_neighbor(empty_hrf, 1e-9)
           → commit on success; roll back on failure (including tree.delete of newly-inserted nodes)
-  → montage.localize_hrfs(max_distance)
+  → montage.localize_hrfs(max_distance, **kwargs)
       → for ch_name in self.channels:
-          hrf, dist = hbo_tree.nearest_neighbor(optode, max_distance)  # or hbr_tree
+          hrf, dist = hbo_tree.nearest_neighbor(optode, max_distance, filters=...)  # or hbr_tree
           if hrf is not None: attach hrf.trace, hrf.trace_std to optode
           else: attach canonical trace from hbo_tree.get_canonical_hrf(True, self.sfreq, duration)
 → return montage
