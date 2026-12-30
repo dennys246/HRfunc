@@ -22,7 +22,7 @@ Nobody tags or publishes without the owner's go-ahead.
    print(len(m.hbo_tree.gather(m.hbo_tree.root)), len(m.hbr_tree.gather(m.hbr_tree.root)))" | grep -E '__init__|^[0-9]+ [0-9]+$'
    ```
 
-   The path must be inside `/tmp/hrfunc-wheel`. Version 1.3.1 loads 11 HbO and 11 HbR entries. Zero means the library is missing.
+   The path must be inside `/tmp/hrfunc-wheel`. Version 1.3.2 loads 11 HbO and 11 HbR entries. Zero means the library is missing.
 
 6. Run `twine check <dir>/*`, then tag `vX.Y.Z` and publish.
 

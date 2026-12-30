@@ -1,6 +1,6 @@
 # HRfunc Internal Architecture
 
-**Version:** 1.3.1
+**Version:** 1.3.2
 **Last reviewed:** 2026-12-29 (module map, dependencies, activity path, preprocessing, units and coordinates; the per-method notes date from April 2026)
 **Audience:** Contributors and maintainers
 

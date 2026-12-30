@@ -14,6 +14,8 @@ Issues are grouped by status. File:line references are to the codebase as of thi
 | Where | Issue |
 |---|---|
 | `hrfunc.py` `load_montage` | Can't read a DOI that contains a hyphen, because keys are split at the last `-`. `montage.save` writes such keys |
+| `hrfunc.py` `localize_hrfs` | Ignores context such as `task`: HRFs are matched by location only, and a task that doesn't exist gives the same result. `docs/external/api_reference.md` and `workflow_examples.md` still show it as a context search |
+| `montage.filter` | Removes HRFs from the montage's tree but not from `channels`, so it doesn't affect `estimate_activity` |
 | `pyproject.toml` | Advertises Python 3.8, but `hrtree.py` and `hrfunc.py` use `dict \|=`, which needs 3.9 |
 | `preprocess_panel.py` `ensure_deconvolved_raw` | Writes to `processed_cache._cache` directly, which skips the size limit |
 | `hrtree_panel.py` `compute_roi_average` | Docstring says every subject has equal weight; the code pools estimates |

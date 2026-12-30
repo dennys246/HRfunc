@@ -86,7 +86,7 @@
   node running as a replica no longer shows green while every upload
   fails. Adds a DEGRADED state and aggregates both nodes into one pill.
 
-## Unreleased
+## v1.3.2
 - Fix: `montage.branch(**kwargs)` now returns only the channels whose
   context matches. It used to return every channel, so any analysis that
   relied on it to select a task, stimulus or group used unfiltered data
@@ -114,3 +114,6 @@
   ...), and submitting from the app replaces labels in the uploaded
   copy, so older files are safe to send. Files already on disk still
   contain the paths: save them again before sharing them another way
+- Docs: the README examples now run. The main one saved the original scan
+  instead of the neural activity, because it didn't keep the scan that
+  `estimate_activity` returns
