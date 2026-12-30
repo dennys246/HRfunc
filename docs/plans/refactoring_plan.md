@@ -1,5 +1,7 @@
 # HRfunc Refactoring Plan — Index
 
+> **Historical (April 2026).** Kept for reference. Status, line numbers and version claims are out of date; see [AGENTS.md](../../AGENTS.md) for current rules.
+
 **Status:** This document was decomposed on 2026-04-14 into three cohesive plans. Use the documents below instead of this one.
 
 ---

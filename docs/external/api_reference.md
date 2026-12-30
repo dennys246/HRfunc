@@ -279,7 +279,7 @@ Preprocess a raw fNIRS scan using the standard HRfunc pipeline. Returns a **new*
 
 **Pipeline steps:**
 1. Convert to optical density
-2. Scalp coupling index → mark bad channels (threshold < 0.5)
+2. Scalp coupling index → mark bad channels (threshold < 0.95)
 3. Interpolate bad channels
 4. TDDR motion correction
 5. *(deconvolution=True only)* Polynomial detrend, order 3

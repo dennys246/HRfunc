@@ -1431,9 +1431,8 @@ def _render_roi_list(state: AppState, body_refreshable, *, atlas=None) -> None:
     with ui.row().classes("w-full items-center gap-1 no-wrap"):
         # PR #57: auto-create one sphere ROI per unique channel
         # location from an MNE-compatible file. The handler is
-        # async (file picker + load), so it must be passed as a
-        # coroutine-function -- a sync lambda wrapping the async
-        # call would silently no-op (see gui-async-gotchas memory).
+        # async (file picker + load), so pass the coroutine function
+        # itself (see docs/internal/gui_architecture.md).
         ui.button(
             "Add montage",
             icon="device_hub",

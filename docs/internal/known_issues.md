@@ -1,14 +1,31 @@
 # HRfunc Known Issues
 
-**Status as of:** 2026-04-14
-**Active work:** v1.2.0 correctness release (10 branches in flight, 6 merged to main, 4 pushed pending merge)
+**Status as of:** 2026-04-14, except the section "Checked 2026-12-29"
 **Audience:** Contributors — see [plan_v1_2_0.md](../plans/plan_v1_2_0.md) and [plan_v2_0_0.md](../plans/plan_v2_0_0.md) for where each open issue is scoped.
 
 Issues are grouped by status. File:line references are to the codebase as of this revision.
 
 ---
 
-## RESOLVED in v1.2.0 (in flight)
+## Checked 2026-12-29 (version 1.3.1)
+
+**Open**
+
+| Where | Issue |
+|---|---|
+| `hrfunc.py` `montage.branch` | Copies every channel instead of filtering on the context it is given |
+| `pyproject.toml` | Advertises Python 3.8, but `hrtree.py` and `hrfunc.py` use `dict \|=`, which needs 3.9 |
+| `preprocess_panel.py` `ensure_deconvolved_raw` | Writes to `processed_cache._cache` directly, which skips the size limit |
+| `hrfunc.py` `generate_distribution` | A comment says `global_*` channels carry no estimates; they do |
+| `hrtree_panel.py` `compute_roi_average` | Docstring says every subject has equal weight; the code pools estimates |
+| `tests/test_localization.py` | Builds errors without `raise`, so its checks can't fail |
+| Repository | No CI |
+
+**Changes to the lists below:** KI-030 (bundled HRF data) is fixed in 1.3.1. KI-033 no longer crashes collection, but the two files still run on import. The 1.2.0 release section is obsolete.
+
+---
+
+## RESOLVED in v1.2.0
 
 The following issues have been fixed on feature branches in the v1.2.0 correctness chain. Some are merged to main, others are pushed but pending merge. See [v1_2_0_changelog_summary.md](v1_2_0_changelog_summary.md) for per-branch attribution.
 

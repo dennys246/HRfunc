@@ -8,7 +8,7 @@ ND-003: `success` variable set inside the nested `deconvolution` closure was
         at estimate_activity scope before the closure is defined.
 
 ND-004: `timeout=1500` default was 25 minutes, not 1.5 seconds.
-        Fixed to `timeout=30` (see Q1 decision in open questions memory).
+        Fixed to `timeout=30` (a generous ceiling: real solves take far less).
 
 These tests exercise the scoping and signature without needing real fNIRS
 data. The full estimate_activity path still requires an MNE Raw object,
