@@ -2,7 +2,7 @@ import scipy.linalg, scipy.stats, json, mne, random, re, os, nilearn, time, warn
 from types import SimpleNamespace
 import numpy as np
 import matplotlib.pyplot as plt
-from .hrtree import tree, HRF, _flatten_context_value
+from .hrtree import tree, HRF, _flatten_context_value, _context_filters, _matches_context
 from ._utils import standardize_name, _is_oxygenated, _LIB_DIR
 from concurrent.futures import ThreadPoolExecutor, TimeoutError
 from itertools import compress
@@ -15,16 +15,17 @@ def localize_hrfs(nirx_obj, max_distance = 0.01, verbose = False, **kwargs):
 
     Arguments:
         nirx_obj (mne raw object) - NIRS file loaded through mne
-        max_distance (float) - Maximum distance in milimeter's a previously estimated HRF can be attached to an optode
+        max_distance (float) - Maximum distance in meters a previously estimated HRF can be attached to an optode
         verbose (bool) - If True, print out extra information during localization
-        **kwargs - Any context keyword value pair to branch on (i.e. doi, age, etc)
+        **kwargs - Context the HRFs must match (i.e. task, doi, age_range), see
+            montage.localize_hrfs. Also stored as the montage's context
     
     Returns:
         montage (montage object) - Montage object with localized HRF's
     """
     # Build a montage
     _montage = montage(nirx_obj, **kwargs)
-    _montage.localize_hrfs(max_distance, verbose = verbose)
+    _montage.localize_hrfs(max_distance, verbose = verbose, **kwargs)
     return _montage
 
 def load_montage(json_filename, rich = False, **kwargs):
@@ -282,19 +283,51 @@ class montage(tree):
         """Every (ch_name, HRF) pair, repeated ones first so the last wins."""
         return self._repeated_channels + list(self.channels.items())
 
-    def localize_hrfs(self, max_distance = 0.01, verbose = False):
+    def localize_hrfs(self, max_distance = 0.01, verbose = False, **kwargs):
         """
         Tries to find local HRFs to each of the fNIRS optodes using the tree structure
         functionality to quickly find nearby HRF's. If it can't it will default to a
-        global HRF estimated.
+        canonical HRF.
+
+        With context kwargs, each channel gets the nearest HRF that matches all of
+        them, using the same matching as `branch`: exact values, any shared element
+        for lists (age_range is not a numeric range). Warns if any channel then has
+        no match and uses the canonical HRF. The montage's own context is NOT used,
+        because it can describe the user's study rather than a search.
 
         Arguments:
-            max_distance (float) - maximum distance in milimeter's a previously estimated HRF can be attached to an optode
+            max_distance (float) - maximum distance in meters a previously estimated HRF can be attached to an optode
             verbose (bool) - If True, print out extra information during localization
+            **kwargs - Context the HRFs must match (i.e. task, doi). None is ignored, and
+                so is duration, which sets the length of the canonical HRF
 
         Returns:
             None
+
+        Raises:
+            ValueError - If a kwarg is not a context key of the HRFs or channels
         """
+        library = []
+        pending = [self.hbo_tree.root, self.hbr_tree.root]
+        while pending:
+            node = pending.pop()
+            if node is not None:
+                library.append(node)
+                pending += [node.left, node.right]
+
+        known_keys = {'duration'}.union(
+            *(node.context for node in library),
+            *(node.context for node in self.channels.values()),
+        )
+        unknown_keys = set(kwargs) - known_keys
+        if unknown_keys:
+            raise ValueError(
+                f"Unknown context keys {sorted(unknown_keys)}; "
+                f"available keys are {sorted(known_keys)}"
+            )
+        filters = _context_filters(kwargs)
+        filters.pop('duration', None)
+        unmatched = []
 
         # S4: fetch canonicals from the unified helper instead of
         # inlining a second Glover HRF generation path here. The helper
@@ -306,15 +339,17 @@ class montage(tree):
             if verbose: print(f"Searching for nodes close to optode {optode.ch_name}")
             oxygenation = _is_oxygenated(ch_name)
             if oxygenation:
-                hrf, distance = self.hbo_tree.nearest_neighbor(optode, max_distance, verbose = verbose) # Search in space for similar HRF
+                hrf, distance = self.hbo_tree.nearest_neighbor(optode, max_distance, verbose = verbose, filters = filters) # Search in space for similar HRF
             else:
-                hrf, distance = self.hbr_tree.nearest_neighbor(optode, max_distance, verbose = verbose)
+                hrf, distance = self.hbr_tree.nearest_neighbor(optode, max_distance, verbose = verbose, filters = filters)
 
             if hrf is not None: # If found (nearest_neighbor now returns None on miss, S4)
                 if verbose: print(f"HRF {hrf.ch_name} found at {distance} distance")
 
                 optode.trace = hrf.trace # Add mean and std to montage for channel
                 optode.trace_std = hrf.trace_std
+                # Clears 'canonical' left by an earlier call
+                optode.context['method'] = hrf.context.get('method', 'toeplitz')
 
             else: # If no local HRF within max_distance, fall back to canonical
                 if verbose: print(f"Local HRF couldn't be found for channel {ch_name}, using canonical")
@@ -326,7 +361,22 @@ class montage(tree):
                 optode.trace = canonical_node.trace
                 optode.trace_std = canonical_node.trace_std
                 optode.context['method'] = 'canonical'
+                unmatched.append(ch_name)
 
+        if filters and unmatched:
+            available = {
+                key: sorted({
+                    str(value) for node in library
+                    for value in _flatten_context_value(node.context.get(key))
+                })
+                for key in filters
+            }
+            warnings.warn(
+                f"localize_hrfs: {len(unmatched)} of {len(self.channels)} channels use "
+                f"the canonical HRF, because no HRF matching {filters} is within "
+                f"{max_distance} m of them. The library has: {available}",
+                stacklevel=2,
+            )
 
     def solve_lstsq(self, lhs, rhs, cond_thresh = None):
         # Compute condition number
@@ -1334,21 +1384,11 @@ class montage(tree):
                 f"available keys are {sorted(known_keys)}"
             )
 
-        filters = {
-            key: list(_flatten_context_value(value))
-            for key, value in kwargs.items() if value is not None
-        }
-
-        def matches(node):
-            for key, wanted in filters.items():
-                values = list(_flatten_context_value(node.context.get(key)))
-                if not any(value in wanted for value in values):
-                    return False
-            return True
+        filters = _context_filters(kwargs)
 
         selected = [
             (ch_name, node) for ch_name, node in self._all_channels()
-            if not filters or ('global' not in ch_name and matches(node))
+            if not filters or ('global' not in ch_name and _matches_context(node.context, filters))
         ]
         if filters and self.channels and not selected:
             untagged = [

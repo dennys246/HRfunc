@@ -171,15 +171,22 @@ for scan in scans:
 
 ---
 
-### `montage.localize_hrfs(max_distance=0.01, verbose=False)`
+### `montage.localize_hrfs(max_distance=0.01, verbose=False, **kwargs)`
 
 Attach pre-trained HRFs from the bundled library to each channel using spatial nearest-neighbor search. Channels without a match within `max_distance` fall back to the Glover canonical HRF generated at the montage's own `sfreq`.
 
 **Parameters:**
 - `max_distance` (`float`) — Maximum Euclidean distance (in MNE coordinate units, meters) for a library HRF to be attached to an optode
 - `verbose` (`bool`) — Print search details for each channel
+- `**kwargs` — Context the HRFs must match, e.g. `task="flanker"`. All keywords must match, and a list matches if any element does. Values are exact: `age_range=[5, 10]` is not a numeric range. `duration` is not used for matching; it sets the length of the canonical HRF
 
 **Returns:** `None`
+
+**Raises:** `ValueError` if a keyword is not a known context key.
+
+**Notes:**
+- Warns if any channel falls back to the canonical HRF while context is requested, and lists the values the library has.
+- Context given to `montage()` is not used for matching. Pass it here as well if you want it to limit the search.
 
 ---
 
@@ -244,13 +251,13 @@ Convenience function that creates a `montage`, attaches context kwargs, and imme
 - `nirx_obj` (`mne.io.Raw`) — fNIRS scan
 - `max_distance` (`float`) — Maximum search radius for library HRF attachment
 - `verbose` (`bool`) — Print localization details
-- `**kwargs` — Context metadata (same keys as `montage.__init__`)
+- `**kwargs` — Context the HRFs must match, as in `montage.localize_hrfs`. Also stored as the montage's context
 
 **Returns:** Configured `montage` with library HRFs attached
 
 **Example:**
 ```python
-montage = hrf.localize_hrfs(scan, max_distance=0.01, task="flanker", age_range=[5, 10])
+montage = hrf.localize_hrfs(scan, max_distance=0.01, task="flanker")
 ```
 
 ---

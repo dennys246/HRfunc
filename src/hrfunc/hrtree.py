@@ -30,6 +30,23 @@ def _flatten_context_value(value):
         return
     yield value
 
+def _context_filters(requested):
+    """Turn context kwargs into {key: [wanted values]}, ignoring None."""
+    return {
+        key: list(_flatten_context_value(value))
+        for key, value in requested.items() if value is not None
+    }
+
+def _matches_context(context, filters):
+    """True if ``context`` has a wanted value for every key in ``filters``.
+
+    Values are compared exactly and key by key. A missing value never matches.
+    """
+    return all(
+        any(value in wanted for value in _flatten_context_value(context.get(key)))
+        for key, wanted in filters.items()
+    )
+
 class tree:
 
     def __init__(self, hrf_filename = None, *, rich = False, **kwargs):
@@ -478,7 +495,7 @@ class tree:
 
         return branch
 
-    def nearest_neighbor(self, optode, max_distance, node = 'root', depth = 0, best = None, verbose = False):
+    def nearest_neighbor(self, optode, max_distance, node = 'root', depth = 0, best = None, verbose = False, filters = None):
         """
         Find the nearest neighbor to a target point in the 3D k-d tree.
         
@@ -488,6 +505,7 @@ class tree:
             node (obj) - Internal argument for passing the node to search
             depth (int) - Current dimensional orientation of the k-d tree
             best (tuple) - Best node found
+            filters (dict) - Only consider nodes whose context matches, see _context_filters
         
         Returns:
             best (tuple) - The best node and distance found so far
@@ -544,17 +562,21 @@ class tree:
             far_branch = node.left
 
         # Check if this node is closer than the best found so far
-        if (best is None or distance < best[1]) and optode.oxygenation == node.oxygenation:
+        if (
+            (best is None or distance < best[1])
+            and optode.oxygenation == node.oxygenation
+            and (not filters or _matches_context(node.context, filters))
+        ):
             best = (node, distance)
             if verbose: print(f"New best found: {best[0].ch_name} - distance {best[1]}")
 
         # Search nearest branch
-        best = self.nearest_neighbor(optode, max_distance, near_branch, depth + 1, best, verbose)
+        best = self.nearest_neighbor(optode, max_distance, near_branch, depth + 1, best, verbose, filters)
 
         # Check if far branch needs to be explored
         if best is None or abs(target_point[axis] - point[axis]) < best[1]:
             
-            best = self.nearest_neighbor(optode, max_distance, far_branch, depth + 1, best, verbose)
+            best = self.nearest_neighbor(optode, max_distance, far_branch, depth + 1, best, verbose, filters)
 
         if best and best[1] <= max_distance:
             return best  # return the node only
