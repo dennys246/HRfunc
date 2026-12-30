@@ -59,8 +59,8 @@ statistics. These are deliberate or need a decision; don't "fix" them:
 - `preprocess_fnirs` and `estimate_activity` return a Raw, or `None` if every channel is bad. Capture and check it.
 - `estimate_activity(preprocess=False)` changes its input in place. Pass a copy.
 - `estimate_hrf` returns `None`; results are in `montage.channels[name].estimates`.
-- `generate_distribution` adds `global_*` channels **that carry estimates**. Strip them before pooling montages or
-  running it again, whatever the comment there says.
+- `generate_distribution` adds `global_*` channels **that carry estimates**. Strip them before pooling montages.
+- `montage.save` writes the montage's tree, not `channels`. A channel added only to `channels` is not saved.
 - `montage.branch(**kwargs)` filters on each **channel's** context. Context passed to `montage()` or `localize_hrfs()` stays
   on the montage, so filtering on it finds nothing and warns.
 

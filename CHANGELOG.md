@@ -95,3 +95,11 @@
   montage, and no longer changes the montage it is called on
 - Fix: copied HRFs keep `estimate_sources`, so `remove_source` works on a
   branched montage
+- Fix (data loss): saving a montage that came from `load_montage` wrote
+  an empty file, erasing the original if saved to the same path
+- Fix: when a file holds several HRFs for one channel, `load_montage`
+  kept only the last. Now all are saved and reachable with
+  `montage.branch`, and loading warns about them
+- Fix: running `generate_distribution` again no longer averages the old
+  `global_*` HRFs into the new ones or leaves outdated copies to be saved
+- Fix: `correlate_canonical` works on a loaded montage

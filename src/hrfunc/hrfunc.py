@@ -62,13 +62,6 @@ def load_montage(json_filename, rich = False, **kwargs):
         )
     sfreq = first_hrf['sfreq']
 
-    # Assess channel names
-    ch_names = ['-'.join(key.split('-')[:-1]) for key in json_contents.keys()]
-
-    # Assess which channels are oxygenated and deoxygenated
-    _montage.hbo_channels = [ch for ch in ch_names if _is_oxygenated(ch) == True]
-    _montage.hbr_channels = [ch for ch in ch_names if _is_oxygenated(ch) == False]
-
     # Update montage with saved info.
     # M5: any failure inside the per-entry loop aborts the whole load. The
     # local _montage is dropped on the exception path so the caller never
@@ -144,30 +137,36 @@ def load_montage(json_filename, rich = False, **kwargs):
                 estimate_sources=channel['estimate_sources'],
             )
 
-            # Insert hrf into tree and attach pointer to channel. Populate
-            # the tree's hasher keyed by the channel's own context VALUES
-            # (NE-002 fix — pre-fix populated by context dict KEYS, which
-            # tree.branch never searches for).
-            oxygenation = _is_oxygenated(ch_name)
-            if oxygenation:
-                _montage.channels[ch_name] = _montage.hbo_tree.insert(estimated_hrf)
-                target_tree = _montage.hbo_tree
-            elif oxygenation == False:
-                _montage.channels[ch_name] = _montage.hbr_tree.insert(estimated_hrf)
-                target_tree = _montage.hbr_tree
-            else:
-                target_tree = None
+            # The node goes in the montage's own tree, which save(), filter()
+            # and correlate_canonical() read. A copy goes in the library
+            # tree, so the loaded HRFs can also be found by location: one
+            # node can't be in two trees, because it holds the child pointers.
+            library_tree = (
+                _montage.hbo_tree if _is_oxygenated(ch_name) else _montage.hbr_tree
+            )
+            library_node = library_tree.insert(estimated_hrf.copy())
+            _montage._add_channel(ch_name, _montage.insert(estimated_hrf))
 
-            if target_tree is not None:
-                channel_context = channel.get('context', {})
-                if isinstance(channel_context, dict):
-                    for ctx_value in channel_context.values():
-                        for hashable in _flatten_context_value(ctx_value):
-                            target_tree.hasher.add(hashable, _montage.channels[ch_name])
+            # Hasher is keyed by the channel's context VALUES (NE-002 fix —
+            # pre-fix populated by context dict KEYS, which tree.branch never
+            # searches for).
+            for ctx_value in channel['context'].values():
+                for hashable in _flatten_context_value(ctx_value):
+                    library_tree.hasher.add(hashable, library_node)
         except Exception as exc:
             raise ValueError(
                 f"load_montage: failed to load entry {key!r}: {exc}"
             ) from exc
+
+    _montage.hbo_channels = [ch for ch in _montage.channels if _is_oxygenated(ch)]
+    _montage.hbr_channels = [ch for ch in _montage.channels if not _is_oxygenated(ch)]
+    if _montage._repeated_channels:
+        warnings.warn(
+            "load_montage: these channels have more than one HRF in "
+            f"{json_filename!r}: {_montage._repeated_names()}. montage.channels "
+            "holds the last one of each; use montage.branch() to select by context.",
+            stacklevel=2,
+        )
 
     _montage.sfreq = sfreq # Sampling frequency
 
@@ -223,6 +222,9 @@ class montage(tree):
         self.context_weights = {context: 1.0 for context in self.context.keys()}
 
         self.channels = {} # Create variable for holding poiners to each channel
+        # (ch_name, HRF) pairs replaced in self.channels by a later HRF for the
+        # same channel, e.g. from another study. See _add_channel.
+        self._repeated_channels = []
         
         # Load the HRtree's
         self.hbo_tree = tree(f"{self.lib_dir}/hrfs/hbo_hrfs.json", **kwargs)
@@ -261,6 +263,24 @@ class montage(tree):
             f" HbR channels (count of {len(hbr_channels)}): {hbr_channels}\n"
             f" - Contexts - \n{context_str}\n"
         )
+
+    def _add_channel(self, ch_name, node):
+        """Point ``ch_name`` at ``node``, keeping any HRF it already had.
+
+        ``channels`` holds one HRF per name because scans are matched by name.
+        Earlier ones move to ``_repeated_channels`` instead of being lost.
+        """
+        if ch_name in self.channels:
+            self._repeated_channels.append((ch_name, self.channels[ch_name]))
+        self.channels[ch_name] = node
+
+    def _repeated_names(self):
+        """Sorted names of the channels that have more than one HRF."""
+        return sorted({ch_name for ch_name, _ in self._repeated_channels})
+
+    def _all_channels(self):
+        """Every (ch_name, HRF) pair, repeated ones first so the last wins."""
+        return self._repeated_channels + list(self.channels.items())
 
     def localize_hrfs(self, max_distance = 0.01, verbose = False):
         """
@@ -845,17 +865,17 @@ class montage(tree):
         hbr_estimates = []
         hbo_estimates = []
 
-        for channel in self.channels.keys():
-            # Grab channel optode attached to montage
-            optode = self.channels[channel]
+        for channel, optode in self._all_channels():
+            # Global entries are averages of the channels: recomputed below,
+            # never pooled into themselves.
+            if 'global' in channel:
+                continue
 
             # Skip channels with no estimates: np.mean([], axis=0) is NaN
             # (poisoning the trace and the global vstack pool) and
             # update_centroid() indexes a 0-d mean of empty locations, raising
             # IndexError. Per the subject-weighted averaging convention, HRFs
-            # without estimates are EXCLUDED, not folded in. 'global_*' entries
-            # carry no estimates either, so this also keeps a second
-            # generate_distribution call from re-pooling them.
+            # without estimates are EXCLUDED, not folded in.
             if not optode.estimates:
                 continue
 
@@ -878,6 +898,9 @@ class montage(tree):
                 optode.plot(plot_path, show=False)
                 plt.close('all')
             
+            # The global average uses one HRF per channel name
+            if optode is not self.channels.get(channel):
+                continue
             if optode.oxygenation: # Append data
                 hbo_estimates.append(optode.trace)
             else:
@@ -894,11 +917,23 @@ class montage(tree):
             global_mean = np.mean(type_estimates, axis = 0)
             global_std = np.std(type_estimates, axis = 0)
 
+            # Update an existing global in place. Inserting a second one would
+            # leave the old average in the tree, and save() could write it.
+            global_name = "global_hbo" if oxygenation else "global_hbr"
+            existing = self.channels.get(global_name)
+            if existing is not None:
+                existing.trace = global_mean
+                existing.trace_std = global_std
+                existing.estimates = [list(global_mean)]
+                existing.locations = [[existing.x, existing.y, existing.z]]
+                existing.estimate_sources = [None]
+                continue
+
             # Create a global HRF variable
             global_location = [360 + random.random(), 360 + random.random(), 360 + random.random()]
             global_hrf = HRF(
                 doi = self.context['doi'],
-                ch_name = ("global_hbo" if oxygenation else "global_hbr"),
+                ch_name = global_name,
                 duration = self.context['duration'],
                 sfreq = self.sfreq,
                 trace = global_mean,
@@ -908,10 +943,7 @@ class montage(tree):
                 locations = [list(global_location)]
             )
             #Insert global hrf into tree and attach pointer to channels dict
-            if oxygenation:
-                self.channels['global_hbo'] = self.insert(global_hrf)
-            else:
-                self.channels['global_hbr'] = self.insert(global_hrf)
+            self.channels[global_name] = self.insert(global_hrf)
 
     def remove_source(self, source_id, regenerate = True):
         """Drop every estimate contributed by ``source_id`` from all channels.
@@ -924,7 +956,7 @@ class montage(tree):
         remaining subjects. Returns the number of estimates removed.
         """
         removed = 0
-        for optode in self.channels.values():
+        for _, optode in self._all_channels():
             sources = getattr(optode, 'estimate_sources', None)
             if not sources:
                 continue
@@ -1277,6 +1309,8 @@ class montage(tree):
           average channels the filter may have removed. Call
           generate_distribution() on the branch to rebuild them.
         - Without filters, every channel is copied.
+        - If a channel has several HRFs (e.g. one per study in a loaded file),
+          each is tested. Warns if more than one still matches.
 
         Warns if no channel matches. This montage's channels and context are
         not changed.
@@ -1291,7 +1325,7 @@ class montage(tree):
             ValueError - If a kwarg is not a context key of this montage or its channels
         """
         known_keys = set(self.context)
-        for node in self.channels.values():
+        for _, node in self._all_channels():
             known_keys.update(node.context)
         unknown_keys = set(kwargs) - known_keys
         if unknown_keys:
@@ -1312,16 +1346,16 @@ class montage(tree):
                     return False
             return True
 
-        selected = {
-            ch_name: node for ch_name, node in self.channels.items()
+        selected = [
+            (ch_name, node) for ch_name, node in self._all_channels()
             if not filters or ('global' not in ch_name and matches(node))
-        }
+        ]
         if filters and self.channels and not selected:
             untagged = [
                 key for key in filters
                 if not any(
                     list(_flatten_context_value(node.context.get(key)))
-                    for node in self.channels.values()
+                    for _, node in self._all_channels()
                 )
             ]
             detail = (
@@ -1338,8 +1372,9 @@ class montage(tree):
         # Create a new empty montage
         branch = montage()
         branch.sfreq = self.sfreq if hasattr(self, 'sfreq') else None
-        branch.hbo_channels = [ch for ch in getattr(self, 'hbo_channels', []) if ch in selected]
-        branch.hbr_channels = [ch for ch in getattr(self, 'hbr_channels', []) if ch in selected]
+        selected_names = {ch_name for ch_name, _ in selected}
+        branch.hbo_channels = [ch for ch in getattr(self, 'hbo_channels', []) if ch in selected_names]
+        branch.hbr_channels = [ch for ch in getattr(self, 'hbr_channels', []) if ch in selected_names]
         branch.context = {
             **self.context,
             **{key: value for key, value in kwargs.items() if value is not None},
@@ -1350,8 +1385,15 @@ class montage(tree):
         branch.configured = self.configured
 
         # Copy the selected channels with all data including trace_std
-        for ch_name, node in selected.items():
-            branch.channels[ch_name] = branch.insert(node.copy())
+        for ch_name, node in selected:
+            branch._add_channel(ch_name, branch.insert(node.copy()))
+        if filters and branch._repeated_channels:
+            warnings.warn(
+                "montage.branch: these channels still have more than one "
+                f"matching HRF: {branch._repeated_names()}. The new montage's "
+                "channels hold the last one of each; add filters to choose.",
+                stacklevel=2,
+            )
 
         self.branched = True
         return branch

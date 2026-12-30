@@ -270,6 +270,10 @@ Load a previously saved montage from a JSON file. Per-entry schema validation ru
 
 **Returns:** Configured `montage`
 
+**Notes:**
+- If the file has several HRFs for one channel, for example from two studies, `channels` holds the last one and a warning is issued. The others are kept: `save()` writes them and `branch()` can select them by context.
+- With `rich=False` the per-subject estimates are not loaded, so saving over the original file would lose them. Use `rich=True` if you plan to save.
+
 **Example:**
 ```python
 try:
